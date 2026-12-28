@@ -1,4 +1,4 @@
-"""Read only the reviewed FundQuant revision; write local samples and a private Issue draft."""
+"""Read only the reviewed FundQuant revision; write local samples and a daily Issue draft."""
 import json
 import os
 import shutil
