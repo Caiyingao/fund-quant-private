@@ -13,7 +13,6 @@ on:
 permissions:
   contents: read
   actions: read
-  issues: write
 concurrency:
   group: daily-funds
   cancel-in-progress: false
@@ -63,10 +62,12 @@ jobs:
           fi
       - name: Sample and prepare reminder
         run: python daily.py
-      - name: Deliver daily Issue
+      - name: Send daily email
         if: always() && env.DAY != ''
         env:
-          GH_TOKEN: ${{ github.token }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
         run: /usr/bin/python3 deliver.py
       - uses: actions/cache/save@v4
         if: always() && env.MODE == 'afternoon' && hashFiles('snapshots/health.json') != ''
