@@ -45,6 +45,12 @@ jobs:
           cache: pip
           cache-dependency-path: engine/backend/requirements.txt
       - run: python -m pip install -q -r engine/backend/requirements.txt
+      - uses: actions/cache/restore@v4
+        if: env.MODE == 'afternoon'
+        with:
+          path: snapshots/health.json
+          key: feed-health-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: feed-health-
       - name: Restore intraday samples
         if: env.MODE == 'evening'
         env:
@@ -62,6 +68,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: /usr/bin/python3 deliver.py
+      - uses: actions/cache/save@v4
+        if: always() && env.MODE == 'afternoon' && hashFiles('snapshots/health.json') != ''
+        with:
+          path: snapshots/health.json
+          key: feed-health-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: always() && env.MODE == 'afternoon'
         with:

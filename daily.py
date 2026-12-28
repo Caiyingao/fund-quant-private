@@ -1,12 +1,11 @@
 """Read only the reviewed FundQuant revision; write local samples and a private Issue draft."""
-import contextlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -82,7 +81,7 @@ def run():
         shutil.copyfile(file, HOME/file.name)
     for file in SNAPS.glob(DAY+"-14??.json"):
         shutil.copyfile(file, HOME/file.name)
-    if DAY > max(opendate):
+    if DAY > max(opendate) or DAY < min(opendate):
         raise ValueError("交易日历覆盖不足")
     if MODE == "probe":
         capture()
@@ -90,7 +89,10 @@ def run():
         data = audit()
         if not ticks or not (HOME/"base.json").exists() or [f["code"] for f in data["funds"]] != list(FUNDS):
             raise RuntimeError("行情或报告未就绪")
-        write(f"云端联调完成。行情接口返回 {len(ticks)} 个标的，已核对五只基金和 GitHub main 持仓。当前时段为{data['session']}。仅验证数据链路，正式结果见当日提醒。")
+        safe, expiry = render(data, FUNDS, opendate, now())
+        if expiry or data["tail"]:
+            safe = "尾盘时段仅探测数据，不发送模拟操作。"
+        write(f"云端联调完成。行情接口返回 {len(ticks)} 个标的，已核对五只基金和 GitHub main 持仓。当前时段为{data['session']}。仅验证数据链路，正式结果见当日提醒。\n\n时效检查：{safe}")
         return
     if DAY not in opendate:
         if MODE == "afternoon":
@@ -100,19 +102,29 @@ def run():
         wait("22:45")
         evening()
         return
+    history = HOME/"source-health.json"
+    previous_health = SNAPS/"health.json"
+    if previous_health.exists() and previous_health.stat().st_size > 2:
+        shutil.copyfile(previous_health, history)
     for slot in ("14:35", "14:43", "14:45", "14:47", "14:49"):
         wait(slot)
         if now().strftime("%H:%M") == slot:
             capture()
+            if history.exists():
+                shutil.copyfile(history, previous_health)
             for file in HOME.glob(DAY+"-14??.json"):
                 shutil.copyfile(file, SNAPS/file.name)
     wait("14:50")
+    print("Frozen samples:", len(list(SNAPS.glob(DAY+"-14??.json"))), flush=True)
     if now().strftime("%H:%M") >= "15:00" or now().date().isoformat() != DAY:
         write("已错过截止时间，仅供复盘。")
         return
     for attempt in range(2):
         try:
             data = audit()
+            if now().hour >= 15:
+                write("已错过截止时间，仅供复盘。")
+                return
             body, expires = render(data, FUNDS, opendate, now())
             write(body, expires)
             if expires or now().strftime("%H:%M") != "14:50":
