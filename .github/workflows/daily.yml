@@ -1,0 +1,70 @@
+name: Fund daily
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [probe, afternoon, evening]
+        default: probe
+        description: Run mode
+  schedule:
+    - cron: '23 6 * * *'
+    - cron: '45 14 * * 1-5'
+permissions:
+  contents: read
+  actions: read
+  issues: write
+concurrency:
+  group: daily-funds
+  cancel-in-progress: false
+jobs:
+  daily:
+    if: github.event.repository.private && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      TZ: Asia/Shanghai
+      MODE: ${{ inputs.mode || (github.event.schedule == '45 14 * * 1-5' && 'evening' || 'afternoon') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Beijing date
+        run: echo "DAY=$(date +%F)" >> "$GITHUB_ENV"
+      - name: Load reviewed engine
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://github.com/Caiyingao/fund-quant.git engine
+          git -C engine checkout -q --detach 43bcbdf66aa789e818e7c5a4e28c09a5670fc71c
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: engine/backend/requirements.txt
+      - run: python -m pip install -q -r engine/backend/requirements.txt
+      - name: Restore intraday samples
+        if: env.MODE == 'evening'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tail-$DAY" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].id // empty')
+          if [[ -n "$id" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/tail.zip"
+            unzip -q "$RUNNER_TEMP/tail.zip" -d snapshots
+          fi
+      - name: Sample and prepare reminder
+        run: python daily.py
+      - name: Deliver daily Issue
+        if: always() && env.DAY != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /usr/bin/python3 deliver.py
+      - uses: actions/upload-artifact@v4
+        if: always() && env.MODE == 'afternoon'
+        with:
+          name: tail-${{ env.DAY }}
+          path: snapshots/*.json
+          retention-days: 14
+          if-no-files-found: warn
