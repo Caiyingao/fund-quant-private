@@ -1,6 +1,7 @@
 """Send each daily FundQuant report or failure alert via QQ Mail SMTP."""
 import datetime as dt
 from email.message import EmailMessage
+from email.utils import formataddr
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,7 @@ if not smtp_user or not smtp_pass:
 
 msg = EmailMessage()
 msg["Subject"] = subject
-msg["From"] = smtp_user
+msg["From"] = formataddr(("五基提醒", smtp_user))
 msg["To"] = smtp_to
 msg.set_content(content, charset="utf-8")
 
